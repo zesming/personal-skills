@@ -2,6 +2,8 @@
 
 基于 `.devflow/<需求>/product.md`、`acceptance.md`（涉及 UI 含 `prototype.html`）编写技术方案，涉及 UI 时同步编写设计方案。两份方案及 `acceptance.md` 的落地方式、D、T 由主 agent 编写并核对一致；`design.html` 可交 worker 并行制作。
 
+完整档默认先按 `references/design-collab.md` 完成设计协作再编写正式方案；仅当方案由现有模式直接决定时跳过并在 `state.md` 写明理由。
+
 ## 1. 技术方案
 
 按 `assets/templates/tech.md` 写 `.devflow/<需求>/tech.md`。
@@ -33,11 +35,11 @@
 
 ## 3. 与用户讨论
 
-集中讨论需用户决定的事项（实质取舍、新依赖、公共接口变更、新增测试设施或设计方向），提问方式见 `references/stage1-product.md` 第 2 节。
+集中讨论需用户决定的事项（实质取舍、新依赖、公共接口变更、新增测试设施或设计方向），并一并纳入设计协作中未消解的价值或产品取舍，提问方式见 `references/stage1-product.md` 第 2 节。
 
 ## 4. 审查
 
-按 `references/review-loop.md` 执行。默认一名 reviewer 同时审两份方案、`acceptance.md` 并做交叉检查（涉及 UI 附 `design.html` 和自检截图路径）；方案较大时分技术和设计 reviewer，由一人负责交叉检查。
+按 `references/review-loop.md` 执行；经设计协作的方案按其中「经设计协作的方案关卡」执行收窄审查。默认一名 reviewer 同时审两份方案、`acceptance.md` 并做交叉检查（涉及 UI 附 `design.html` 和自检截图路径）；方案较大时分技术和设计 reviewer，由一人负责交叉检查。
 
 - 技术方案：是否满足产品方案和全部 AC，有无更简做法；是否契合架构，有无多余复杂度或依赖；是否覆盖失败模式、兼容与安全；AC、D、T 落地方式与测试层是否合适，人工理由是否充分，有无遗漏非功能要求。
 - 设计方案：是否遵循产品方案和原型流程，偏离处有无说明；打开受影响尺寸和状态截图，对照规范与参考图检查布局、文案、操作入口和反馈；`D-xx` 是否覆盖样式与交互变化且可检查。
