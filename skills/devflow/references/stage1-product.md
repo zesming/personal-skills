@@ -10,6 +10,8 @@
 - **本地现状**：相关功能当前行为、涉及模块和页面、现有文档及测试。
 - **外部调研**：同类产品或社区做法与常见问题；信息足够决策时跳过。
 
+产品形态开放、启用设计协作时，先按 `references/design-collab.md` 完成第 1–3 步，再将范围切法与需求层疑问并入第 2 节集中提问。
+
 ## 2. 与用户澄清
 
 按 `SKILL.md`「与用户沟通」集中提问；可合理默认的内容写入「假设」一节。
@@ -40,7 +42,7 @@
 
 ## 5. 审查
 
-按 `references/review-loop.md` 执行。提供：原始请求、澄清和决策记录、`product.md`、`acceptance.md`，涉及 UI 时附 `prototype.html`。
+按 `references/review-loop.md` 执行；经设计协作的方案按其中「经设计协作的方案关卡」执行收窄审查。提供：原始请求、澄清和决策记录、`product.md`、`acceptance.md`，涉及 UI 时附 `prototype.html`。
 
 重点检查：
 
