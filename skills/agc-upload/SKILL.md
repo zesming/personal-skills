@@ -5,7 +5,7 @@ description: 完成 HarmonyOS 发布签名、打包，以及通过 API 上传 AG
 
 # AGC 打包、签名与上传
 
-原生 HarmonyOS 发布链路：复用或初始化发布签名 → `devecocli` 打包 → SDK 验签 → API 上传及解析确认。上传由随附脚本完成；对应渠道取得 package ID 且解析正常后，才报告上传完成。Skill 到此结束，上架自检由用户手动操作，不使用 computer use 或浏览器自动启动自检。
+按签名、打包、验签、上传、解析的顺序执行。只在目标渠道取得 package ID 且解析正常后报告成功。上架自检由用户手动执行。
 
 ## 首次配置
 
@@ -26,25 +26,16 @@ python3 -m venv "$HOME/.cache/agc-upload/venv"
 "$PY" "$UPLOAD" discover --bundle-name com.example.app
 ```
 
-## 签名初始化与复用
+## 发布签名
 
-先判断是否已有必须沿用的发布签名。用户已明确首次发布且允许创建签名时，直接执行初始化，不再次确认。已有正式应用、备案签名或云签名身份时不能自动更换密钥；API 的证书/Profile 列表为空不能证明云签名不存在。
-
-```sh
-"$PY" <skill目录>/scripts/provision_release.py --project /绝对路径/harmonyos --app-id APP_ID --bundle-name com.example.app --product default --create-signing
-```
-
-脚本在 `~/.config/agc-upload/signing/<包名>/` 生成本机签名密钥和 CSR，通过 Provisioning API 申请发布证书和 Profile，校验证书公钥、Profile 用途与包名，然后写入本机签名配置。已有状态会复用材料；未知结果的创建请求会停止，不盲目重复申请。签名目录和本机 `build-profile.json5` 不得进入版本库。
-
-后续使用同一流程时加 `--reuse-only`，避免本机签名状态丢失后静默创建新身份。该模式不能重新申请证书或 Profile。仅需沿用项目已有、由其他流程管理的正式签名时，验证现有配置即可，不必迁入此脚本的存储。
-
-签名材料和 Service Account 凭据是两套不同的密钥：不能用 API 鉴权私钥给应用签名。新建材料需要发布证书/Profile 权限；创建流程与恢复边界见 [构建与签名](references/build.md)。
+- 已有正式应用、备案或云签名身份时沿用原密钥。证书或 Profile 列表为空不能证明没有云签名。签名材料与 API 凭据分开，签名目录和本机签名配置不得入库。
+- 仅首次发布且用户允许新建身份时初始化。使用随附脚本初始化、复用或恢复前，先读[构建与签名](references/build.md)。其他流程管理的签名直接核验，无需迁移。
 
 ## 构建与版本
 
 1. 读取项目发布约束，确认包名、应用和渠道。通过身份发现接口取得 appId；上传脚本再次校验包名映射，多个匹配项不能随意选择。
 2. 核查本机的发布证书/Profile。Release 构建模式不证明签名为发布用途；不能用调试 Profile 上传正式候选。签名材料留在本机已忽略配置中。
-   同时执行项目声明的发布资源检查；若项目提供 `scripts/check-app-icons.py`，在具备 Pillow 的 Python 环境运行源码检查，并在构建后用 `--app <本次signed.app>` 检查最终包。HarmonyOS 应用和桌面 Ability 的图标应引用前景/背景分层资源，两层源图均为 1024×1024，背景完整不透明且无预制圆角/内边距。新版 SDK 的 restool 会独立于普通纹理压缩将图标通过 SLR 编码为 512×512；包检查需核对资源 ID、图层与转换后的内容，不应绕过 SDK 或仅凭尺寸放行。AGC 解析正常不能代替图标 UX 预审。
+   执行项目声明的发布资源检查。构建前核对图标源图与分层引用，构建后按实际 SDK 转换核对包内资源 ID、图层和像素。不能只看尺寸或 AGC 解析结果。
 3. 通过 `scripts/build_app.py` 调用 `devecocli` 构建整个 product，HAP 或测试 HAP 不能替代市场 App Pack。
 
 ```sh
@@ -53,7 +44,7 @@ python3 -m venv "$HOME/.cache/agc-upload/venv"
 
 脚本在本机 `build-profile.json5` 的所选 product 固定 `versionName`，递增数字 `buildVersion`，然后构建 Release `.app`。同一次候选上传正式和测试渠道时复用同一个包和 build 号。失败的构建号也保留；明确重试同一候选时可用 `--build-number N`。`versionCode` 不自动修改，后续已上架版本更新仍须遵循 AGC 版本码规则。需要项目自定义构建模式时传 `--build-mode releaseCandidate`（默认仍为 `release`）。
 
-若项目的 hvigor hook 已实现消费 `AGC_RUNTIME_BUILD_PROFILE`，可把受保护的外置 `build-profile` 传给 `--runtime-profile`：该文件必须在工程目录外、已存在且权限为 `0600`，并包含匹配 product 的 `app.products` 和 `app.signingConfigs`。脚本只在外置文件中预留版本并以绝对路径传入环境变量，保留工程跟踪文件字节不变；未实现此 hook 的项目不适用 runtime 模式。细节见 [构建说明](references/build.md)。
+仅当项目已支持外置签名配置时，按[外置配置要求](references/build.md)使用 `--runtime-profile`。
 
 构建日志保存在权限受限的本机目录，不直接输出含签名配置的完整日志。只使用脚本返回的本次新 **signed.app**，避免选中 unsigned 或历史包。上传前执行：
 

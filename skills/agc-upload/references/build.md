@@ -37,7 +37,15 @@
 
 ## Provisioning API 首次发布
 
-用户已确认可创建新发布身份时，使用 `provision_release.py`：先在本机持久化受保护的签名私钥和 CSR，再申请证书，最后申请 Profile。应用签名密钥独立于 AGC Service Account。
+初始化与复用默认都会改写工程 `build-profile.json5`，写入加密口令和签名材料路径。`--runtime-profile` 只适用于 `build_app.py`。执行前确认目标 product 存在、`signingConfigs` 有可复制配置，且该文件在版本库中未受跟踪并已忽略。
+
+以下命令仅用于已获授权的首次发布。先确认应用身份及证书、Profile 权限。
+
+```sh
+"$PY" <skill目录>/scripts/provision_release.py --project /绝对路径/harmonyos --app-id APP_ID --bundle-name com.example.app --product default --create-signing
+```
+
+脚本在 `~/.config/agc-upload/signing/<包名>/` 保存签名密钥和 CSR，申请发布证书与 Profile，校验公钥、用途和包名后写入本机配置。复用时将 `--create-signing` 换成 `--reuse-only`，缺少本地状态时停止，不补建身份或重新申请。
 
 | 步骤 | 接口 | 请求与结果 |
 | --- | --- | --- |

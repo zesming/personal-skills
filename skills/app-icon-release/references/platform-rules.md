@@ -98,22 +98,4 @@ Play Console 官方帮助和 Android Developers 的 Play 图标规范把商店�
 - [Android Developers：Google Play icon design specifications](https://developer.android.com/distribute/google-play/resources/icon-design-specifications)：512×512、32-bit PNG、sRGB、1024 KiB、全方形、Play 动态圆角/阴影。
 - [Google Play Console Help：Add preview assets](https://support.google.com/googleplay/android-developer/answer/9866151)：商店图不替代 launcher 图，以及上传时的 PNG、512×512、1024KB 和元数据要求。
 
-## 交付前最小验证
-
-验证范围跟随用户要求，不把完整三端发布回归强加给只导出资产的小任务：
-
-### 只导出/转换资产或商店图
-
-1. 检查 canonical 源图和每个导出图的尺寸、模式/alpha、色彩空间、文件大小、SHA-256 与用途。
-2. 检查平台独立的文件规则：HarmonyOS 按当前 AGC 规格，传统 iOS 单层 marketing PNG 按全像素不透明规则，Icon Composer 分层按层结构/外观预览，Android Play 按 512×512/32-bit PNG/sRGB/≤1024KiB。
-3. 检查导出清单、命名和复用关系；不要求完整三端构建，也不要求桌面、设置、启动页和商店预览全部运行取证。
-
-### 修改包内配置或资源
-
-1. 除上面的文件检查外，只构建发生变更的平台/target，并从实际包中抽取相关资源，核对资源 ID、尺寸/编码、alpha 和像素。
-2. 若 SDK 做了重采样或编码转换，记录 SDK/工具版本和转换后的实际像素，不将转换结果反写为源图规则。入口图标、启动页或关于页变更时，按变更表面做一次针对性预览即可。
-3. 不因只改一个平台而要求无关平台构建；只有用户要求多平台发布、或目标行为只能通过运行验证时，才扩展到其他平台/表面。
-
-### 发布或运行验收
-
-在用户明确要求发布/提审或验收运行表面时，再补充构建版本与商店后台处理证据，并在桌面、设置/搜索、启动页和商店预览中检查小尺寸效果。视觉验收不能替代平台审核；普通导出和本地验证也不等于审核通过。
+校验步骤见[导出与校验](export-validation.md)。
