@@ -1,0 +1,4 @@
+interface:
+  display_name: "汽车三维建模"
+  short_description: "用少量照片和同款车资料还原三维车模，按固定机位叠图验证后交付"
+  default_prompt: "使用 $car-modeling 根据这些照片还原车辆，检索同款车补全细节，叠图校准后交付可编辑模型和网页预览。"

@@ -9,6 +9,7 @@
 | [devflow](skills/devflow/SKILL.md) | 按任务规模（完整、精简、批量修复）执行端到端开发流程：方向开放的方案阶段先经独立设计协作再收窄审查，开发与验收走独立对抗审查，交付带完整上下文包的 PR/MR 并完成回归与收尾。 |
 | [agc-upload](skills/agc-upload/SKILL.md) | HarmonyOS 发布签名、打包、AGC API 上传与解析确认；不自动提审或分发。 |
 | [app-icon-release](skills/app-icon-release/SKILL.md) | 配置、导出并校验 HarmonyOS、iOS 和 Android 图标与商店素材。 |
+| [car-modeling](skills/car-modeling/SKILL.md) | 结合少量照片和同款车资料还原三维车模，用固定机位叠图校准车身和零件，支持 GLB 网页展示。 |
 | [project-audit](skills/project-audit/SKILL.md) | 从全局视角排查项目缺陷与过度实现/防御/测试，并跨产品、界面、代码、测试与 agent 指令寻找可精简或可机械化约束之处；也可按 PR/MR、提交区间或时间结合完整作者上下文做范围审查，区分阻断缺陷与可商量建议，经质证后交付报告或 PR/MR 审查结论。 |
 
 每个 `skills/<name>/` 是一个完整单元，含 `references/`、`scripts/`、`assets/` 等配套文件，相对引用以 skill 目录为基准。
