@@ -9,6 +9,9 @@ import bpy
 import numpy as np
 from bpy_extras.object_utils import world_to_camera_view
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import contours
+
 
 def pixels(path):
     # Read saved display values without applying a color transform.
@@ -92,6 +95,79 @@ def silhouette_scores(a, b, regions):
                         for name, rect in regions.items()}}
 
 
+def edge_scores(foreground, edges):
+    """Measure the first silhouette pixel seen from a specified image border."""
+    h, w = foreground.shape
+    scores = {}
+    for name, sample in edges.items():
+        if not name or not isinstance(sample, list) or len(sample) != 4:
+            raise ValueError(f"Expected [side,x,y,tolerance] for edge {name}")
+        side, x, y, limit = sample
+        if (side not in ("left", "right", "top", "bottom")
+                or not integer_list([x, y], 2) or not (0 <= x < w and 0 <= y < h)
+                or type(limit) not in (int, float) or not math.isfinite(limit) or limit < 0):
+            raise ValueError(f"Invalid edge {name}: {sample}")
+        horizontal = side in ("left", "right")
+        line = foreground[h - 1 - y] if horizontal else foreground[::-1, x]
+        hits = np.flatnonzero(line)
+        delta = None
+        if hits.size:
+            outer = int(hits[0 if side in ("left", "top") else -1])
+            delta = outer - (x if horizontal else y)
+        scores[name] = {"delta_px": delta, "ok": delta is not None and abs(delta) <= limit}
+    return scores
+
+
+def project_path(scene, camera, deps, spec, w, h):
+    obj = scene.objects.get(spec["object"])
+    if obj is None or obj.type != "MESH" or obj.hide_render:
+        raise ValueError("Missing or hidden mesh")
+    mesh = obj.evaluated_get(deps)
+    if not mesh.is_evaluated:
+        raise ValueError("Mesh excluded from evaluation")
+    ids = spec["vertices"]
+    links = {edge.key for edge in mesh.data.edges}
+    if any(tuple(sorted((a, b))) not in links for a, b in zip(ids, ids[1:])):
+        raise ValueError("Vertex path does not follow evaluated mesh edges")
+    path = []
+    for index in ids:
+        p = mesh.matrix_world @ mesh.data.vertices[index].co
+        u, v, depth = world_to_camera_view(scene, camera, p)
+        if not (camera.data.clip_start <= depth <= camera.data.clip_end and 0 <= u <= 1 and 0 <= v <= 1):
+            raise ValueError("Mesh path outside camera")
+        path.append([w * u, h * (1 - v)])
+    path = np.array(path)
+    if np.ptp(path, axis=0).max() < 1:
+        raise ValueError("Mesh path projects to less than one pixel")
+    return path
+
+
+def measure_contours(scene, cam, deps, plan, mask, overlay):
+    h, w = mask.shape
+    results = {}
+    for name, spec in plan.items():
+        if spec is None:
+            results[name] = {"status": "pending", "reason": "No reference or binding"}
+            continue
+        guide = np.array(spec["reference"], dtype=float)
+        if "side" in spec:
+            ref, model = contours.scan(mask, spec["side"], guide)
+            count = len(ref)
+        else:
+            try:
+                path = project_path(scene, cam, deps, spec, w, h)
+            except ValueError as error:
+                results[name] = {"status": "pending", "reason": str(error)}
+                continue
+            ref, model, count = contours.pair(guide, path)
+        results[name] = contours.score(ref, model, count, spec["tolerance"])
+        # Show the actual samples, without connecting across missing hits.
+        for pts, color in ((ref, (0, .85, 1)), (model, (1, .28, .03))):
+            x, y = np.rint(pts[np.isfinite(pts).all(axis=1)]).astype(int).T
+            overlay[h - 1 - y.clip(0, h - 1), x.clip(0, w - 1), :3] = color
+    return results
+
+
 def difference_scores(current, previous, regions):
     def measure(a, b):
         delta = np.abs(a - b)
@@ -147,6 +223,13 @@ def check(scene, view, root, dest, baseline=None, baseline_dest=None):
     silhouette = view.get("silhouette", True)
     if type(silhouette) is not bool:
         raise ValueError("silhouette must be true or false")
+    edges = view.get("edges", {})
+    if not isinstance(edges, dict) or (edges and not silhouette):
+        raise ValueError("edges requires a name-to-sample map and silhouette mode")
+    plan = view.get("contours", {})
+    contours.validate(plan, w, h, silhouette)
+    if plan and photo is None:
+        raise ValueError("Contour references require a photo")
     scene.camera = camera
     r = scene.render
     r.resolution_x, r.resolution_y = w, h
@@ -165,7 +248,18 @@ def check(scene, view, root, dest, baseline=None, baseline_dest=None):
                                   "look": scene.view_settings.look,
                                   "exposure": scene.view_settings.exposure,
                                   "gamma": scene.view_settings.gamma}}
+    if plan:
+        report["contours"] = plan
+    if view.get("points"):
+        report["point_targets"] = view["points"]
+    if edges:
+        report["edges"] = edges
+    if silhouette and "mask" in view:
+        report["mask_sha256"] = digest(root / view["mask"])
     if baseline is not None:
+        for key in ("edges", "mask_sha256", "point_targets", "contours"):
+            if baseline.get(key) != report.get(key):
+                raise ValueError(f"Baseline {camera.name}: {key} differs")
         prior_silhouette = baseline.get("silhouette", True)
         if type(prior_silhouette) is not bool or prior_silhouette != silhouette:
             raise ValueError(f"Baseline {camera.name}: silhouette differs")
@@ -191,7 +285,7 @@ def check(scene, view, root, dest, baseline=None, baseline_dest=None):
         dx, dy = w * uv.x - target[0], h * (1 - uv.y) - target[1]
         point_scores[name] = {"dx_px": round(dx, 2), "dy_px": round(dy, 2),
                               "error_px": round(math.hypot(dx, dy), 2)}
-    if point_scores or photo is not None or (silhouette and "mask" in view):
+    if edges or point_scores or photo is not None or (silhouette and "mask" in view):
         report["photo_match"] = {}
         if point_scores:
             report["photo_match"]["points"] = point_scores
@@ -214,9 +308,21 @@ def check(scene, view, root, dest, baseline=None, baseline_dest=None):
         if mask.shape != foreground.shape or not mask.any() or mask.all():
             raise ValueError(f"Expected matching binary silhouette: {view['mask']}")
         report["photo_match"]["silhouette_iou"] = silhouette_scores(foreground, mask, regions)
+    if edges:
+        report["photo_match"]["edges"] = edge_scores(foreground, edges)
     overlay = photo_overlay(photo, rendered) if photo is not None else None
     if overlay is not None:
         save_png(dest / "overlay.png", overlay)
+        results = {}
+        if plan:
+            marked = overlay.copy()
+            deps = bpy.context.evaluated_depsgraph_get()
+            results = measure_contours(scene, camera.evaluated_get(deps), deps, plan, foreground, marked)
+            report["photo_match"]["contours"] = results
+            save_png(dest / "contours.png", marked)
+        report["contour_coverage"] = contours.coverage(results)
+        if silhouette:
+            report["reference_contour_measured"] = bool(report["contour_coverage"]["measured"] or "mask" in view)
     if regions:
         report["region_outputs"] = []
         for i, (name, rect) in enumerate(regions.items(), 1):
@@ -226,6 +332,8 @@ def check(scene, view, root, dest, baseline=None, baseline_dest=None):
             save_png(folder / "render.png", crop(rendered, rect))
             if overlay is not None:
                 save_png(folder / "overlay.png", crop(overlay, rect))
+                if plan:
+                    save_png(folder / "contours.png", crop(marked, rect))
             report["region_outputs"].append({"name": name, "directory": relative.as_posix()})
     if baseline is not None:
         previous = pixels(baseline_dest / "render.png")
@@ -235,6 +343,11 @@ def check(scene, view, root, dest, baseline=None, baseline_dest=None):
         if not previous[:, :, 3].any() or (silhouette and (not old_mask.any() or old_mask.all())):
             raise ValueError(f"Invalid baseline frame for {camera.name}")
         report["version_diff"] = {"pixels": difference_scores(rendered, previous, regions)}
+        if plan:
+            prior = baseline["photo_match"]["contours"]
+            report["version_diff"]["contours"] = {
+                name: {k: round(row[k] - prior[name][k], 3) for k in ("mean_px", "max_px")}
+                for name, row in results.items() if row.get("covered") and prior[name].get("covered")}
         save_pixel_diff(dest / "pixel_diff.png", rendered, previous)
         if silhouette:
             report["version_diff"]["silhouette_iou"] = silhouette_scores(foreground, old_mask, regions)
@@ -276,6 +389,18 @@ def main(config, output, baseline_dir=None):
         reports.append(check(scene, view, config.parent, dest, prior, prior_dest))
     (output / "report.json").write_text(
         json.dumps(reports, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    failures = [(row["camera"], name) for row in reports
+                for name, result in row.get("photo_match", {}).get("edges", {}).items()
+                if not result["ok"]]
+    unresolved = [(row["camera"], name, result["status"]) for row in reports
+                  for name, result in row.get("photo_match", {}).get("contours", {}).items()
+                  if result["status"] != "passed"]
+    no_plan = [row["camera"] for row in reports if row["photo"] and not row.get("contours")]
+    if no_plan:
+        print(f"No contour plan, pending visual review: {no_plan}")
+    if failures or unresolved:
+        raise ValueError(f"Check report.json. Failed edges: {failures}. Unresolved contours: {unresolved}")
 
 
 if __name__ == "__main__":
