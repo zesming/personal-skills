@@ -201,6 +201,37 @@ def save_pixel_diff(path, current, previous):
     save_png(path, rgba)
 
 
+def evidence_groups(views, root=None):
+    """Keep capture subjects and held-out views separate without reweighting legacy checks."""
+    groups = {}
+    origins = {}
+    for view in views:
+        if "evidence" not in view:
+            if view.get("photo"):
+                groups.setdefault("unclassified", []).append(view["camera"])
+            continue
+        e = view["evidence"]
+        if not view.get("photo") or not isinstance(e, dict):
+            raise ValueError("evidence requires a reference image and a metadata object")
+        subject, source, use = e.get("subject"), e.get("source"), e.get("use", "fit")
+        if subject not in ("real", "model", "render") or use not in ("fit", "holdout"):
+            raise ValueError(f"Invalid evidence subject or use: {view['camera']}")
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError("Provide an evidence source")
+        if "time_s" in e:
+            t = e["time_s"]
+            if type(t) not in (int, float) or not math.isfinite(t) or t < 0:
+                raise ValueError("time_s must be finite and nonnegative")
+        keys = [("source", source.strip(), e.get("time_s")), ("photo", view["photo"])]
+        if root is not None:
+            keys.append(("digest", digest(root / view["photo"])))
+        for key in keys:
+            if origins.setdefault(key, (subject, use)) != (subject, use):
+                raise ValueError(f"Conflicting subject or use for {view['photo']}")
+        groups.setdefault(f"{subject}/{use}", []).append(view["camera"])
+    return groups
+
+
 def check(scene, view, root, dest, baseline=None, baseline_dest=None):
     camera = scene.objects[view["camera"]]
     if camera.type != "CAMERA" or camera.data.type not in {"PERSP", "ORTHO"}:
@@ -248,6 +279,8 @@ def check(scene, view, root, dest, baseline=None, baseline_dest=None):
                                   "look": scene.view_settings.look,
                                   "exposure": scene.view_settings.exposure,
                                   "gamma": scene.view_settings.gamma}}
+    if "evidence" in view:
+        report["evidence"] = view["evidence"]
     if plan:
         report["contours"] = plan
     if view.get("points"):
@@ -257,7 +290,7 @@ def check(scene, view, root, dest, baseline=None, baseline_dest=None):
     if silhouette and "mask" in view:
         report["mask_sha256"] = digest(root / view["mask"])
     if baseline is not None:
-        for key in ("edges", "mask_sha256", "point_targets", "contours"):
+        for key in ("edges", "mask_sha256", "point_targets", "contours", "evidence"):
             if baseline.get(key) != report.get(key):
                 raise ValueError(f"Baseline {camera.name}: {key} differs")
         prior_silhouette = baseline.get("silhouette", True)
@@ -360,6 +393,7 @@ def main(config, output, baseline_dir=None):
     views = json.loads(config.read_text(encoding="utf-8"))
     if not isinstance(views, list) or not views:
         raise ValueError("Provide a non-empty JSON array of views")
+    groups = evidence_groups(views, config.parent)
     baseline = None
     if baseline_dir is not None:
         baseline_dir = Path(baseline_dir).resolve()
@@ -389,6 +423,9 @@ def main(config, output, baseline_dir=None):
         reports.append(check(scene, view, config.parent, dest, prior, prior_dest))
     (output / "report.json").write_text(
         json.dumps(reports, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if any("evidence" in row for row in reports):
+        (output / "evidence.json").write_text(
+            json.dumps(groups, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     failures = [(row["camera"], name) for row in reports
                 for name, result in row.get("photo_match", {}).get("edges", {}).items()

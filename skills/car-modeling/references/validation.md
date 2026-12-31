@@ -7,6 +7,7 @@
   {
     "camera": "Side",
     "photo": "side.jpg",
+    "evidence": {"subject": "real", "source": "orbit.mov", "time_s": 4.2, "use": "fit"},
     "points": {"HubFront": [325, 410], "HubRear": [932, 410]},
     "edges": {"nose": ["left", 74, 535, 5]},
     "contours": {
@@ -19,6 +20,15 @@
   {"camera": "Interior", "photo": "interior.jpg", "silhouette": false}
 ]
 ```
+
+## 分开记录来源
+
+新机位填 `evidence`。从选帧清单复制 `photo` 和 `evidence`，按配置位置调整路径。裁切后指向实际量测图，保留原始来源和时间。照片省略 `time_s`。用唯一片名或来源标识区分同名视频。
+
+- `subject` 按画面内容区分实车 `real`、车模 `model` 和效果图 `render`。`use` 默认校形 `fit`，预留机位写 `holdout`。照片用原图的唯一标识，图集页另记。原图、裁切、转载和相邻帧不可跨用途复用。
+- 有来源时，`evidence.json` 按对象和用途列出机位，未标注的旧图列为 `unclassified`，无图自检不参与。来源随基线锁定。
+- 按组分别汇报，先列同版实车差异。车模超差逐项归因。若同版实车证实为缩比简化，保留原测值和依据，标为不适用于实车，不改实车造型、不计通过。无法解释的差异继续待核。
+- 按方向和关键特征逐项列出实车校形、独立复验的机位及缺口。总张数、重复角度、自检渲染均不算新增实车覆盖。改动要在原角度及其他可见角度对照，实车覆盖或独立复验不足标待核。
 
 ## 先列测项
 
