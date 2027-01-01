@@ -142,6 +142,30 @@ def project_path(scene, camera, deps, spec, w, h):
     return path
 
 
+def nearby_meshes(scene, cam, deps, w, h, side, result):
+    """Hint only. A scene ray can hit geometry hidden by materials or render settings."""
+    if "worst_at" not in result or cam.data.type not in {"ORTHO", "PERSP"}:
+        return []
+    from mathutils import Vector
+
+    projection = cam.calc_matrix_camera(deps, x=w, y=h) @ cam.matrix_world.normalized().inverted()
+    inverse = projection.inverted()
+    x, y = np.add(result["worst_at"], result["delta_xy_px"])
+    dx, dy = {"left": (1, 0), "right": (-1, 0), "top": (0, 1), "bottom": (0, -1)}[side]
+    names = []
+    for step in (0, 1, 2, 4):
+        u, v = x + .5 + dx * step, y + .5 + dy * step
+        if not (0 <= u < w and 0 <= v < h):
+            break
+        a, b = [inverse @ Vector((2*u/w - 1, 1 - 2*v/h, z, 1)) for z in (-1, 0)]
+        start = a.xyz / a.w
+        direction = (b.xyz / b.w - start).normalized()
+        hit, _, _, _, obj, _ = scene.ray_cast(deps, start, direction, distance=cam.data.clip_end)
+        if hit and obj.name not in names:
+            names.append(obj.name)
+    return names
+
+
 def measure_contours(scene, cam, deps, plan, mask, overlay):
     h, w = mask.shape
     results = {}
@@ -161,6 +185,8 @@ def measure_contours(scene, cam, deps, plan, mask, overlay):
                 continue
             ref, model, count = contours.pair(guide, path)
         results[name] = contours.score(ref, model, count, spec["tolerance"])
+        if "side" in spec:
+            results[name]["nearby_meshes"] = nearby_meshes(scene, cam, deps, w, h, spec["side"], results[name])
         # Show the actual samples, without connecting across missing hits.
         for pts, color in ((ref, (0, .85, 1)), (model, (1, .28, .03))):
             x, y = np.rint(pts[np.isfinite(pts).all(axis=1)]).astype(int).T
